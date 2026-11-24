@@ -21,9 +21,13 @@ function createWindow() {
     width: 1600, height: 1000, minWidth: 900, minHeight: 600,
     backgroundColor: '#111315',
     titleBarStyle: 'hiddenInset',
-    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), plugins: true }, // plugins: Chromium's PDF viewer
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  // ⌘W closes the focused tile, not the whole window (blocks the default menu shortcut)
+  win.webContents.on('before-input-event', (e, i) => {
+    if (i.type === 'keyDown' && i.meta && !i.shift && !i.alt && i.key.toLowerCase() === 'w') { e.preventDefault(); send('tile:close'); }
+  });
   win.on('closed', () => { killAll(); win = null; });
 }
 
@@ -34,6 +38,22 @@ ipcMain.handle('roots:set', (_e, roots) => fs.writeFileSync(rootsFile(), JSON.st
 ipcMain.handle('roots:pick', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections', 'createDirectory'] });
   return r.canceled ? [] : r.filePaths;
+});
+
+ipcMain.on('badge', (_e, n) => app.dock?.setBadge(n ? String(n) : ''));
+ipcMain.on('win:focus', () => { win?.show(); app.focus({ steal: true }); });
+
+// 5h / 7d limits per account: each ~/.claude* config dir gets hive-usage.json from ~/.claude/statusline.sh.
+// ponytail: only as fresh as that account's last Claude Code statusline refresh.
+ipcMain.handle('usage:get', async () => {
+  const out = [];
+  for (const d of (await fs.promises.readdir(HOME)).filter(n => /^\.claude(-|$)/.test(n)).sort()) {
+    try {
+      const rl = JSON.parse(await fs.promises.readFile(path.join(HOME, d, 'hive-usage.json'), 'utf8'));
+      out.push({ name: d === '.claude' ? 'main' : d.slice(8), ...rl });
+    } catch {}
+  }
+  return out;
 });
 
 ipcMain.handle('fs:list', async (_e, dir) => {

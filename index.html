@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' file:">
   <title>Hive</title>
   <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="style.css">
@@ -16,6 +16,7 @@
       </button>
     </header>
     <div class="tree" id="tree" role="tree"></div>
+    <div class="usage" id="usage" aria-label="Plan usage per account"></div>
     <section class="office" id="office" aria-label="Office: one character per terminal"></section>
   </aside>
 

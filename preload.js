@@ -12,5 +12,9 @@ contextBridge.exposeInMainWorld('api', {
   ptyResize: (id, c, r) => ipc.send('pty:resize', id, c, r),
   ptyKill: id => ipc.send('pty:kill', id),
   onData: cb => ipc.on('pty:data', (_e, id, d) => cb(id, d)),
+  setBadge: n => ipc.send('badge', n),
+  focusWindow: () => ipc.send('win:focus'),
+  usage: () => ipc.invoke('usage:get'),
+  onCloseTile: cb => ipc.on('tile:close', () => cb()),
   onExit: cb => ipc.on('pty:exit', (_e, id, code) => cb(id, code)),
 });

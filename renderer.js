@@ -132,7 +132,8 @@ function setFocus(t) {
 
 function addCloseButton(t, needsConfirm, onClose) {
   const b = $('button', 'icon-btn', I.x);
-  b.title = 'Close';
+  b.title = 'Close (⌘W)';
+  t.closeBtn = b;
   let timer;
   b.onclick = e => {
     e.stopPropagation();
@@ -173,7 +174,7 @@ async function openTerminal(cwd) {
   if (early.has(id)) { term.write(early.get(id)); early.delete(id); }
   if (t.closed) { api.ptyKill(id); return; }
 
-  term.onData(d => api.ptyWrite(id, d));
+  term.onData(d => { t.lastInput = Date.now(); api.ptyWrite(id, d); });
   term.onTitleChange(s => { s = s.replace(/^[^\p{L}\p{N}]+/u, '').trim(); t.title = /^claude( code)?$/i.test(s) ? '' : s; });
   term.onResize(({ cols, rows }) => api.ptyResize(id, cols, rows));
   let raf;
@@ -189,7 +190,10 @@ async function openTerminal(cwd) {
 
 api.onData((id, d) => {
   const t = byPty.get(id);
-  if (t) { t.term.write(d); t.lastData = Date.now(); }
+  if (t) {
+    t.term.write(d);
+    if (Date.now() - (t.lastInput || 0) > 300) t.lastData = Date.now(); // ponytail: echo window, not exact
+  }
   else early.set(id, (early.get(id) || '') + d);
 });
 api.onExit(id => {
@@ -197,16 +201,30 @@ api.onExit(id => {
   if (!t) return;
   t.alive = false;
   t.el.classList.add('exited');
+  t.el.classList.remove('working', 'waiting', 'done');
   t.term.write('\r\n\x1b[90m[shell exited]\x1b[0m\r\n');
 });
 
 async function openFile(path) {
   const existing = tiles.find(t => t.kind === 'file' && t.path === path);
-  if (existing) { scrollToTile(existing); setFocus(existing); existing.ta?.focus(); return; }
+  if (existing) { focusTile(existing); return; }
 
   const { el, head } = makeTile(basename(path), tildify(path));
   const t = { kind: 'file', el, head, path, dirty: false };
   tiles.push(t);
+
+  if (/\.pdf$/i.test(path)) {
+    const frame = $('iframe', 'pdf');
+    frame.src = 'file://' + path.split('/').map(encodeURIComponent).join('/');
+    t.frame = frame;
+    el.append(frame);
+    addCloseButton(t, () => false, () => {});
+    el.addEventListener('mousedown', () => setFocus(t));
+    el.addEventListener('focusin', () => setFocus(t));
+    layout(t);
+    setFocus(t);
+    return;
+  }
 
   const save = $('button', 'icon-btn save', 'Save');
   save.title = 'Save (⌘S)';
@@ -301,9 +319,32 @@ pagesEl.addEventListener('scroll', () => syncRail(), { passive: true });
 
 /* ---------------- office ---------------- */
 const ACTIVE_MS = 1500;
+let badge = 0;
 function syncOffice() {
-  Office.sync(tiles.filter(t => t.kind === 'term' && t.alive !== false)
-    .map(t => ({ key: t, active: Date.now() - (t.lastData || 0) < ACTIVE_MS, status: t.term && agentStatus(t) })));
+  const now = Date.now(), agents = [];
+  let waiting = 0;
+  for (const t of tiles) {
+    if (t.kind !== 'term' || t.alive === false) continue;
+    const status = t.term && agentStatus(t), wait = !!status?.wait;
+    const working = !wait && now - (t.lastData || 0) < ACTIVE_MS;
+    if (t.working && !working && !wait && focused !== t) t.done = true; // finished while you were elsewhere
+    if (working || wait || focused === t) t.done = false;
+    if (wait && !t.wait) notifyWait(t);
+    t.working = working; t.wait = wait;
+    t.el.classList.toggle('working', working);
+    t.el.classList.toggle('waiting', wait);
+    t.el.classList.toggle('done', t.done);
+    waiting += wait;
+    agents.push({ key: t, active: working, status });
+  }
+  Office.sync(agents);
+  if (waiting !== badge) api.setBadge(badge = waiting);
+}
+
+function notifyWait(t) {
+  if (document.hasFocus() && focused === t) return;
+  const n = new Notification(`${basename(t.cwd)} needs your OK`, { body: 'Claude Code is waiting on a permission prompt.' });
+  n.onclick = () => { api.focusWindow(); focusTile(t); };
 }
 
 // What is this Claude Code session doing? Read it off the bottom of the terminal.
@@ -337,8 +378,46 @@ function describeStep(s) {
   if (/^(Task|Agent)$/.test(name)) return 'Briefing a subagent';
   return name;
 }
-Office.mount(document.getElementById('office'), t => { scrollToTile(t); setFocus(t); t.term?.focus(); });
+Office.mount(document.getElementById('office'), focusTile);
 setInterval(syncOffice, 400);
+
+function focusTile(t) { scrollToTile(t); setFocus(t); (t.term || t.ta || t.frame)?.focus(); }
+
+/* ---------------- keys: ⌘1–9 jump to a tile, ⌘W closes the focused one (sent from main) ---------------- */
+window.addEventListener('keydown', e => {
+  if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return;
+  const t = tiles[e.key - 1];
+  if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  focusTile(t);
+}, true);
+api.onCloseTile(() => focused?.closeBtn?.click());
+
+/* ---------------- usage: 5h / 7d per account, above the office ---------------- */
+const usageEl = document.getElementById('usage');
+function pct(limit) {
+  if (!limit || limit.used_percentage == null) return null;
+  const r = limit.resets_at, at = typeof r === 'number' ? r * 1000 : Date.parse(r);
+  return at < Date.now() ? 0 : Math.round(limit.used_percentage); // window already reset
+}
+async function showUsage() {
+  let list = [];
+  try { list = await api.usage(); } catch {}
+  usageEl.innerHTML = '';
+  for (const a of list) {
+    const row = $('div', 'usage-row');
+    row.append(Object.assign($('span', 'usage-name'), { textContent: a.name }));
+    for (const [label, limit] of [['5h', a.five_hour], ['7d', a.seven_day]]) {
+      const v = pct(limit);
+      const cell = $('span', 'usage-val' + (v >= 90 ? ' hot' : v >= 70 ? ' warm' : ''));
+      cell.textContent = `${label} ${v == null ? '–' : v + '%'}`;
+      row.append(cell);
+    }
+    usageEl.append(row);
+  }
+}
+showUsage();
+setInterval(showUsage, 30000);
 
 /* ---------------- boot ---------------- */
 (async () => {
