@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -24,10 +24,6 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), plugins: true }, // plugins: Chromium's PDF viewer
   });
   win.loadFile(path.join(__dirname, 'index.html'));
-  // ⌘W closes the focused tile, not the whole window (blocks the default menu shortcut)
-  win.webContents.on('before-input-event', (e, i) => {
-    if (i.type === 'keyDown' && i.meta && !i.shift && !i.alt && i.key.toLowerCase() === 'w') { e.preventDefault(); send('tile:close'); }
-  });
   win.on('closed', () => { killAll(); win = null; });
 }
 
@@ -90,6 +86,15 @@ ipcMain.handle('pty:spawn', (_e, cwd, cols, rows) => {
 ipcMain.on('pty:write', (_e, id, d) => ptys.get(id)?.write(d));
 ipcMain.on('pty:resize', (_e, id, c, r) => { try { ptys.get(id)?.resize(c, r); } catch {} });
 ipcMain.on('pty:kill', (_e, id) => { ptys.get(id)?.kill(); ptys.delete(id); });
+
+// ⌘W closes the focused tile, never the window (the default menu's Close Window would kill every terminal)
+Menu.setApplicationMenu(Menu.buildFromTemplate([
+  { role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' },
+  { label: 'Window', submenu: [
+    { id: 'close-tile', label: 'Close Tile', accelerator: 'CmdOrCtrl+W', click: () => send('tile:close') },
+    { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' },
+  ] },
+]));
 
 app.whenReady().then(createWindow);
 app.on('before-quit', killAll);
