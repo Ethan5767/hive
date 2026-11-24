@@ -1,5 +1,6 @@
 {
-  "name": "termgrid",
+  "name": "hive",
+  "productName": "Hive",
   "version": "0.1.0",
   "private": true,
   "main": "main.js",
