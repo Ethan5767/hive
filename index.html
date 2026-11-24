@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Termgrid</title>
+  <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="side">
+    <header class="side-head">
+      <span>Folders</span>
+      <button class="icon-btn" id="add-root" title="Add folder" aria-label="Add folder">
+        <svg viewBox="0 0 16 16"><path d="M2 4.5V12a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.5 3.5H3a1 1 0 0 0-1 1Z"/><path d="M8 7.5v3.5M6.25 9.25h3.5"/></svg>
+      </button>
+    </header>
+    <div class="tree" id="tree" role="tree"></div>
+    <section class="office" id="office" aria-label="Office: one character per terminal"></section>
+  </aside>
+
+  <main class="main">
+    <div class="pages" id="pages"></div>
+    <nav class="rail" id="rail" aria-label="Pages"></nav>
+  </main>
+
+  <script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="office.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>
